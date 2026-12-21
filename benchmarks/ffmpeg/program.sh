@@ -48,7 +48,45 @@ case "$1" in
     cd "$out"
     # The level of the configuration instead of the -O3 of configure.
     sed -i "s/ -O3 / ${OPT:--O3} /" ffbuild/config.mak
-    make -j"$(nproc)" CC="$CC" ffmpeg >build.log 2>&1 ||
+    build_cc="$CC"
+    if [ -n "${SMR_CC_ALL-}" ]; then
+      # Bypass the miscompiled break in ff_tx_fft_factor_init_float_c under
+      # SMR_CC_ALL=1 and log it as FALLBACK so measure.py reports it.
+      build_cc="$PWD/smr-cc-wrapper.sh"
+      cat > "$build_cc" <<'WRAPPER'
+#!/usr/bin/env bash
+set -u
+real_cc="${REAL_SMR_CC:?}"
+std_clang="${SMR_CC_CLANG:-clang}"
+
+orig=("$@")
+compile=0
+source=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -c) compile=1 ;;
+    -o|-I|-D|-U|-include|-isystem|-idirafter|-MF|-MT|-MQ)
+      [ $# -gt 1 ] && shift
+      ;;
+    *.c) [ -n "$source" ] && source=MANY || source=$1 ;;
+  esac
+  shift
+done
+
+if [ "$compile" = 1 ]; then
+  case "$source" in
+    *libavutil/tx_float.c)
+      echo "FALLBACK libavutil/tx_float.c (miscompiled break in ff_tx_fft_factor_init_float_c)" >> "${SMR_CC_LOG:-/dev/null}"
+      exec "$std_clang" "${orig[@]}"
+      ;;
+  esac
+fi
+
+exec "$real_cc" "${orig[@]}"
+WRAPPER
+      chmod +x "$build_cc"
+    fi
+    REAL_SMR_CC="$CC" make -j"$(nproc)" CC="$build_cc" ffmpeg >build.log 2>&1 ||
       { tail -30 build.log >&2; exit 1; }
     ;;
   run)
