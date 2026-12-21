@@ -1,4 +1,5 @@
 c {
+typedef char base;
 void nest_0(int n, base seq[ 2500 + 0],
       int table[ 2500 + 0][2500 + 0])
 {
