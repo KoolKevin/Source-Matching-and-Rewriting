@@ -43,7 +43,7 @@ RUN cmake -G Ninja -S ./llvm -B ./build \
  -DCMAKE_CXX_FLAGS="-Wno-error=deprecated-declarations -Wno-deprecated-declarations" \
  -DLLVM_ENABLE_RUNTIMES="compiler-rt;flang-rt"
 
-RUN ninja -j2 -C ./build install \
+RUN ninja -C ./build install \
  && pip3 install --no-cache-dir ./llvm/utils/lit \
  && rm -rf ./build
 
