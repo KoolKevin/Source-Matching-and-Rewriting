@@ -170,7 +170,7 @@ Two important details:
 
 The optimizations are **mostly custom SMR passes, not stock MLIR passes**
 
-The custom implementations live in smr/Optimization/Transforms/ and smr/Optimization/Analysis/, and are registered as --smr-* passes for smr-opt:
+The custom implementations live in `smr/Optimization/Transforms/` and `smr/Optimization/Analysis/`, and are registered as --smr-* passes for `smr-opt`:
 
 - --smr-unroll, --smr-unroll-full
 - --smr-tiling, --smr-vectorize, --smr-prefetch
@@ -179,7 +179,10 @@ The custom implementations live in smr/Optimization/Transforms/ and smr/Optimiza
 - --smr-fast-math, --smr-inline, --smr-dce
 - plus the analysis/debug pass --smr-test-canonical-loops
 
-They are written specifically around CIR operations and SMR’s assumptions — for example, they understand cir.for, loop IVs stored in cir.alloca slots, CIR cir.load/cir.store, CIR vector types, and the CanonicalLoop analysis. That is why .pat directives like unroll(2) or prefetch(4) do not map directly to upstream MLIR loop passes.
+**They are written specifically around CIR operations and SMR’s assumptions**;
+
+- for example, they understand cir.for, loop IVs stored in cir.alloca slots, CIR cir.load/cir.store, CIR vector types, and the CanonicalLoop analysis.
+- That is why .pat directives like unroll(2) or prefetch(4) do not map directly to upstream MLIR loop passes.
 
 There are a few places where SMR wraps or delegates to MLIR/CIR infrastructure:
 
@@ -187,10 +190,6 @@ There are a few places where SMR wraps or delegates to MLIR/CIR infrastructure:
 - canonicalize: delegates to CIR’s own cir-canonicalize and cir-simplify passes.
 - inline: custom driver, but uses MLIR’s inlining machinery (mlir::inlineCall and DialectInlinerInterface).
 - const_fold: uses MLIR’s OperationFolder plus a custom fallback for CIR add/sub/mul constants.
-
-Everything else — unrolling, tiling, vectorization, fusion/fission, LICM, prefetching, fast-math rewriting, CSE, constant propagation, mem2reg — is hand-written SMR code.
-
-Also, the PAT directive names are SMR’s own mapping in smr/Optimization/Manager.cpp and Optimization.hpp; only the listed directives are accepted, and the directive syntax is not the same as the smr-opt flag syntax (e.g. directive const_fold ↔ flag --smr-const-fold, directive unroll_full(8) ↔ flag --smr-unroll-full=max-trip-count=8).
 
 ## Esempi di Pattern Based Optimization: 
 
@@ -255,28 +254,38 @@ The standalone test/Optimization/fastMath.c tests the same pass directly through
 
 ## What each directive does
 
-```
-fai prima a guardare la sessione opencode, ma se la perdi ce l'hai anche qua sotto
-```
+TODO: ci sono un po' di passi interessanti che sarebbe il caso andare a vedere come sono stati implementati:
 
-The canonical-loop analysis in smr/Optimization/Analysis/CanonicalLoop.cpp underlies most loop directives. A supported loop is a cir.for whose induction variable is a private integer alloca with a positive constant step, direct iv < bound / iv <= bound condition, loop-invariant bound, no writes to the IV outside the step, and no early exits. test/Optimization/canonical-loops.c documents exactly what is accepted and rejected.
+- tiling
+- fusion
+- fission
 
-TODO: mega tabella da aggiustare
+The canonical-loop analysis in `smr/Optimization/Analysis/CanonicalLoop.cpp` underlies most loop directives. 
 
-Directive	Arguments/defaults	What it does
-unroll	factor, default 4	Partially unrolls innermost canonical loops: main loop with factor body copies, shifted IV offsets, plus an epilogue for leftovers. factor=1 is a no-op. Tests: unroll.mlir, dot.pat.
-unroll_full	max trip count, default 32	Fully unrolls innermost canonical loops with a known constant trip count at most the limit, replacing the loop with one body copy per iteration and preserving the final IV value. Tests: unroll-full.c, unroll-full-pattern.c / unroll-full.pat.
-tiling	tile size, default 32	Strip-mines innermost canonical loops into tiles, computing tile ends without overflow; also tiles eligible loop nests. size=1 is a no-op. Tests: tiling.mlir, pipeline.c.
-vectorize	vf=N, ic=N, assume-no-alias=true|false; defaults vf=8, ic=2, assume-no-alias=true	Vectorizes canonical reduction and elementwise loops with SIMD width vf and interleave count ic. It can emit vector loads/stores/math and FMA intrinsics. vf must be a power of two at least 2; ic at least 1. Tests: vectorize.c, vectorize-options.c with vectorize-vf.pat, vectorize-alias.pat, vectorize-bad-vf.pat.
-prefetch	distance in iterations, default 8	Adds cir.prefetch for loads whose address changes with the IV, at the address used distance iterations later. Loads depending on memory reads are guarded by the loop condition. Skips invariant loads, calls that cannot be repeated, possible trapping divisions, etc. Tests: prefetch.c, prefetch-pattern.c / prefetch.pat.
-fusion	none	Fuses adjacent canonical loops running the same lower bound, upper bound, step, and comparison, placing the second body after the first in one loop. Rejects loops with different bounds/start/step or intervening statements. Test: fusion.c.
-fission	none	Splits each statement of an innermost canonical loop body into its own loop. Shared computations/loads are recomputed; refuses cases where statements depend on a scalar written by another statement. Tests: fission.c, fission-pattern.c / fission.pat.
-licm	pure=func names via licm(twice) / list	Hoists loop-invariant code out of cir.for/cir.dowhile: pure operations, non-volatile loads from private slots not written by the loop, and calls to functions named as pure. Avoids trapping integer div/rem, volatile loads, escaped/written slots, and loop-header ops. Tests: licm.c, licm-pattern.c / licm.pat, licm-call-pattern.c / licm-call.pat.
-dce	none	Runs store-only alloca removal, MLIR canonicalization, and symbol DCE. Removes dead values and unused private functions; keeps calls, public functions, volatile slots, address-escaping slots, and parameter slots. For replacements, a store to a wrapper parameter is preserved because that is how the replacement writes back its result. Tests: dce.mlir, dce-global.c, dce-replacement.c / dce-write-param.pat.
-canonicalize	none	Runs CIR’s cir-canonicalize and cir-simplify cleanups, e.g. empty scopes, constant-condition selects, ternary simplification. Does not transform loops. Test: canonicalize.mlir.
-cse	none	Eliminates redundant memory-effect-free operations when an equivalent operation dominates them. Does not remove loads/stores or other side-effecting operations. Test: cse.mlir.
-const_fold	none	Folds constant arithmetic expressions at compile time. Test: constFold.mlir.
-const_prop	none	Replaces a load from a block-local address with a constant when a known constant store reaches it; nonconstant stores and impure operations invalidate the tracked value. Test: constProp.mlir.
-mem2reg	none	Promotes block-local cir.allocas used only by loads/stores in the same block into SSA values, removing allocas, loads, and stores when safe. Test: mem2reg.mlir.
-inline	none	Inlines calls to functions defined in the module, iterating to a fixed point for nested call chains; leaves declarations/external functions alone. Test: inline.mlir.
-fast_math	options via pass only (fma, recip); directive takes no args	Algebraic simplification, reciprocal rewriting, NaN/Inf check removal, FMA contraction, and setting fastmath_flags = [fast] on FP operations. Tests: fastMath.c, fast-math-flags.c.
+- A supported loop is a cir.for 
+  - whose induction variable is a private integer alloca 
+  - with a positive constant step, 
+  - direct iv < bound / iv <= bound condition, 
+  - loop-invariant bound, 
+  - no writes to the IV outside the step, 
+  - and no early exits.
+- `test/Optimization/canonical-loops.c` documents exactly what is accepted and rejected.
+
+| Directive | Arguments/defaults | What it does |
+|---|---|---|
+| unroll | factor, default 4 | Partially unrolls **innermost canonical loops**: main loop with factor body copies, shifted IV offsets, plus an epilogue for leftovers. factor=1 is a no-op. Tests: unroll.mlir, dot.pat. |
+| unroll_full | max trip count, default 32 | Fully unrolls **innermost canonical loops with a known constant trip count** at most the limit, replacing the loop with one body copy per iteration. Tests: unroll-full.c, unroll-full-pattern.c / unroll-full.pat. |
+| tiling | tile size, default 32 | Strip-mines **innermost canonical loops** into tiles, computing tile ends without overflow; Tests: tiling.mlir, pipeline.c. |
+| vectorize | vf=N, ic=N, assume-no-alias=true\|false; defaults: vf=8, ic=2, assume-no-alias=true | Vectorizes canonical reduction and elementwise loops with SIMD width vf and interleave count ic. It can emit vector loads/stores/math and FMA intrinsics. vf must be a power of two at least 2; ic at least 1. Tests: vectorize.c, vectorize-options.c with vectorize-vf.pat, vectorize-alias.pat, vectorize-bad-vf.pat. |
+| prefetch | distance in iterations, default 8 | Adds cir.prefetch for loads whose address changes with the IV, at the address used distance iterations later. Loads depending on memory reads are guarded by the loop condition. Skips invariant loads, calls that cannot be repeated, possible trapping divisions, etc. Tests: prefetch.c, prefetch-pattern.c / prefetch.pat. |
+| fusion | none | Fuses adjacent canonical loops running the same lower bound, upper bound, step, and comparison, placing the second body after the first in one loop. Rejects loops with different bounds/start/step or intervening statements. Test: fusion.c. |
+| fission | none | Splits each statement of an **innermost canonical loop body** into its own loop. Shared computations/loads are recomputed; refuses cases where statements depend on a scalar written by another statement. Tests: fission.c, fission-pattern.c / fission.pat. |
+| licm | pure=func names via licm(twice) / list | Hoists loop-invariant code out of cir.for/cir.dowhile: pure operations, non-volatile loads from private slots not written by the loop, and calls to functions named as pure. Avoids trapping integer div/rem, volatile loads, escaped/written slots, and loop-header ops. Tests: licm.c, licm-pattern.c / licm.pat, licm-call-pattern.c / licm-call.pat. |
+| dce | none | Runs store-only alloca removal, MLIR canonicalization, and symbol DCE. Removes dead values and unused private functions; keeps calls, public functions, volatile slots, address-escaping slots, and parameter slots. For replacements, a store to a wrapper parameter is preserved because that is how the replacement writes back its result. Tests: dce.mlir, dce-global.c, dce-replacement.c / dce-write-param.pat. |
+| canonicalize | none | Runs CIR’s cir-canonicalize and cir-simplify cleanups, e.g. empty scopes, constant-condition selects, ternary simplification. Does not transform loops. Test: canonicalize.mlir. |
+| cse | none | Eliminates redundant memory-effect-free operations when an equivalent operation dominates them. Does not remove loads/stores or other side-effecting operations. Test: cse.mlir. |
+| const_fold | none | Folds constant arithmetic expressions at compile time. Test: constFold.mlir. |
+| const_prop | none | Replaces a load from a block-local address with a constant when a known constant store reaches it; nonconstant stores and impure operations invalidate the tracked value. Test: constProp.mlir. |
+| mem2reg | none | Promotes block-local cir.allocas used only by loads/stores in the same block into SSA values, removing allocas, loads, and stores when safe. Test: mem2reg.mlir. |
+| inline | none | Inlines calls to functions defined in the module, iterating to a fixed point for nested call chains; leaves declarations/external functions alone. Test: inline.mlir. |
+| fast_math | options via pass only (fma, recip); directive takes no args | Algebraic simplification, reciprocal rewriting, NaN/Inf check removal, FMA contraction, and setting fastmath_flags = [fast] on FP operations. Tests: fastMath.c, fast-math-flags.c. |
