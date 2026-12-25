@@ -1,13 +1,12 @@
 # Comandi importanti
 
-`podman-compose -f ./docker-compose.yaml up -d`
+from docker/
 
-- per avviare il container contenente la toolchain LLVM e con la SMR repo dell'host montata dentro
-
-`podman-compose -f ./docker-compose.yaml exec dev bash`
-
-- per entrare nel container (chiamato dev) contenente l'ambiente sopra
-- una volta dentro si può rebuildare SMR con i soliti comandi di cmake (configurazione + build con ninja)
+- `podman-compose -f ./docker-compose.yaml up -d`
+    - per avviare il container contenente la toolchain LLVM e con la SMR repo dell'host montata dentro
+- `podman-compose -f ./docker-compose.yaml exec dev bash`
+    - per entrare nel container (chiamato dev) contenente l'ambiente sopra
+    - una volta dentro si può rebuildare SMR con i soliti comandi di cmake (configurazione + build con ninja)
 
 `smr input.c pattern.pat -o out.mlir`        
     - per riscrivere pattern C
@@ -22,7 +21,7 @@
 `smr input.c pattern.opat -o out.mlir`
     - per usare un pattern serializzato
 
-## Dettagli su build ed esecuzione
+# Dettagli su build ed esecuzione
 
 We have three layers for building and running the project
 

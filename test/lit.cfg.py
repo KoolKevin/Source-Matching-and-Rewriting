@@ -3,7 +3,8 @@ import os
 import lit.formats
 
 config.name = "SMR"
-config.test_format = lit.formats.ShTest(execute_external=False)
+# config.test_format = lit.formats.ShTest(execute_external=False)
+config.test_format = lit.formats.ShTest() # devo cambiarlo a causa della mia build locale
 config.suffixes = [".c", ".f90", ".mlir", ".test"]
 
 # Inputs holds the files tests read (patterns, headers), not tests.

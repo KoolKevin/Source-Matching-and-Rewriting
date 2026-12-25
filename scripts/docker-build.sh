@@ -39,3 +39,11 @@ docker run --rm \
     fi
     ninja -C '$BUILD_DIR' '$TARGET'
   "
+
+
+# cmake -G Ninja -S . -B '$BUILD_DIR' \
+#   -DCMAKE_BUILD_TYPE='$BUILD_TYPE' \
+#   -DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld" \
+#   -DCMAKE_SHARED_LINKER_FLAGS="-fuse-ld=lld" \
+#   -DCMAKE_C_COMPILER=clang-20 \
+#   -DCMAKE_CXX_COMPILER=clang++-20
